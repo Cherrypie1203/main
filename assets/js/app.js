@@ -115,7 +115,9 @@ async function loadAll() {
     get(sb.from('organizations').select('*').order('organization_name')),
     get(sb.from('officers').select('*').order('display_order').order('officer_id')),
     get(sb.from('announcements').select('*').order('date_posted', {ascending: false})),
-    get(sb.rpc('org_member_counts'))
+    get(sb.rpc('org_member_counts')),
+    sb.from('campus_photos').select('*').order('date_added', {ascending: false})
+      .then(r => r.error ? [] : r.data)              // [] until update_001 is run
   ];
   const signedIn = session ? [
     get(sb.from('users').select('*, roles(role_name)')),
@@ -124,7 +126,7 @@ async function loadAll() {
     get(sb.from('membership_applications').select('*')),
     get(sb.from('notifications').select('*').order('date_created', {ascending: false}))
   ] : [];
-  const [cats, orgs, officers, posts, counts, users = [], admins = [], members = [], apps = [], notifs = []] =
+  const [cats, orgs, officers, posts, counts, photos, users = [], admins = [], members = [], apps = [], notifs = []] =
     await Promise.all(base.concat(signedIn));
 
   const db = emptyDB();
@@ -154,6 +156,7 @@ async function loadAll() {
   db.notifs = notifs.map(n => ({id: n.notification_id, u: n.user_id, msg: n.message, link: n.link,
     read: n.is_read, date: n.date_created}));
   counts.forEach(c => { db.counts[c.organization_id] = Number(c.members); });
+  db.photos = photos.map(p => ({id: p.photo_id, src: p.image_url, title: p.title, cap: p.caption || '', path: p.storage_path}));
   db.session = session ? (db.users.find(u => u.auth === session.user.id)?.id ?? null) : null;
 
   DB = db;
@@ -199,7 +202,7 @@ let q = '', cf = '', cc = '';          // organization search and filters
 let uq = '', ur = '', us = '';         // user search and filters (UC14)
 let mq = '';                           // member search (UC12)
 let af = '';                           // application status filter (UC11)
-let editPost = null, editOrg = null;   // edit modes
+let editPost = null, editOrg = null, editPhoto = null;   // edit modes
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -219,6 +222,7 @@ const roleLabel = u => u.role === 'admin' ? 'OSA Admin' : (DB.orgAdmins.some(x =
 const memberCount = o => DB.counts[o] || 0;
 const pendingFor = o => DB.apps.filter(a => a.o === o && a.s === 'pending').length;
 const canEditPost = p => p.o ? canManage(p.o) : isOsa();
+const canEditOrg = o => canManage(o) || isOsa();
 // Names of other users are only visible to admins, so fall back to the organization
 const posterName = a => user(a.by) ? uname(a.by) : (a.o ? org(a.o)?.name || 'Unknown' : 'Office of Student Affairs');
 const fmt = d => new Date(d).toLocaleString('en-PH', {month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit'});
@@ -232,7 +236,7 @@ function clearErr() { document.querySelectorAll('.err').forEach(e => e.textConte
 function setErr(id, m) { const e = $('e_' + id); if (e) e.textContent = m; return false; }
 function flash(m, bad) { $('flash').innerHTML = '<div class="flash' + (bad ? ' bad' : '') + '">' + esc(m) + '</div>'; clearTimeout(flash.t); flash.t = setTimeout(() => $('flash').innerHTML = '', 4000); }
 async function go(p, x) {
-  page = p; param = x ?? null; editPost = null; editOrg = null;
+  page = p; param = x ?? null; editPost = null; editOrg = null; editPhoto = null;
   if (Date.now() - loadedAt > 30000) {            // refresh data that may be stale
     try { await loadAll(); } catch (e) { showLoadError(e); return; }
   }
@@ -313,13 +317,29 @@ function linkButtons() {
   </div>`;
 }
 
+function photoForm() {                                      // OSA: add or edit a campus photo
+  const p = editPhoto ? DB.photos.find(x => x.id === editPhoto) : null;
+  return `<div class="card" id="photoform" style="margin-top:16px"><h3 style="margin-top:0">${p ? 'Edit photo' : 'Add a photo'}</h3>
+    <label>${p ? 'Replace the picture (optional)' : 'Picture ' + req}</label><input type="file" id="pf" accept="image/png,image/jpeg,image/webp">
+    <div class="mut">PNG, JPG or WEBP, at most 5 MB.</div>${fe('pf')}
+    <label>Title ${req}</label><input id="pt" maxlength="150" value="${esc(p?.title)}" placeholder="Students at the Main Library">${fe('pt')}
+    <label>Caption</label><input id="pc2" maxlength="300" value="${esc(p?.cap)}" placeholder="A short description">
+    <button class="btn" id="pbtn" style="margin-top:10px" onclick="savePhoto()">${p ? 'Save changes' : 'Upload'}</button>
+    ${p ? `<button class="btn ghost" style="margin-top:10px" onclick="editPhoto=null;render()">Cancel</button>` : ''}</div>`;
+}
+
 function photoGrid(limit) {
+  const admin = isOsa();
+  const added = DB.photos.map(p => `<div><div class="ph" data-t="${esc(p.title)}" onclick="lb(this)">
+      <img src="${esc(p.src)}" alt="${esc(p.title)}"></div>
+      <div class="cap">${esc(p.title)}</div><div class="mut">${esc(p.cap)}</div>
+      ${admin ? `<div style="margin-top:6px"><button class="btn sm ghost" onclick="editPhoto=${p.id};render();$('photoform')?.scrollIntoView({behavior:'smooth'})">Edit</button> <button class="btn sm no" onclick="delPhoto(${p.id})">Delete</button></div>` : ''}</div>`);
   const preset = PHOTOS.map(p => `<div><div class="ph" data-t="${esc(p.title)}" onclick="lb(this)">
       ${art(p.art)}
       <img src="${p.file}" alt="${esc(p.title)}" onerror="this.parentNode.classList.add('missing');this.remove()">
       <span class="hint">Illustration · add ${p.file}</span></div>
       <div class="cap">${esc(p.title)}</div><div class="mut">${esc(p.cap)}</div></div>`);
-  const all = preset;
+  const all = added.concat(preset);
   return `<div class="grid3">${(limit ? all.slice(0, limit) : all).join('')}</div>`;
 }
 
@@ -413,7 +433,7 @@ const V = {
     <div class="grid" style="margin-bottom:16px">${HIGHLIGHTS.map(([t, d]) => `<div class="card" style="margin:0"><span class="tag gold">Highlight</span><h3 style="margin:8px 0 4px">${esc(t)}</h3><p class="mut" style="margin:0">${esc(d)}</p></div>`).join('')}</div>
     <h2>Photo gallery</h2><p class="mut">Click a photo to enlarge it.</p>
     ${photoGrid()}
-`;
+    ${isOsa() ? photoForm() : ''}`;
   },
 
   // UC02 Login
@@ -501,7 +521,7 @@ const V = {
     else if (pend) act = `<p class="pending">Your application is pending review.</p><button class="btn sm ghost" onclick="withdraw(${pend.id})">Withdraw application</button>`;
     else if (o.sub === 'Closed') act = `<button class="btn" disabled>Apply</button><p class="mut">Not accepting applications right now.</p>`;
     else act = `<button class="btn" onclick="go('apply',${o.id})">Apply for membership</button>`;
-    const mgr = canManage(o.id);
+    const mgr = canManage(o.id), osaEdit = !mgr && isOsa();
     return `<button class="btn sm ghost" onclick="go('orgs')">← Back to organizations</button>
       <div class="card" style="margin-top:10px"><div class="ohead">${orgLogo(o, 84)}<div>
       <span class="tag">${esc(o.cat)}</span> <span class="tag gold">${esc(o.col)}</span> ${subBadge(o)}
@@ -516,7 +536,8 @@ const V = {
         ${o.contact ? `<div><span class="mut">Contact</span><br><b>${esc(o.contact)}</b></div>` : ''}
       </div>
       ${mgr ? `<p style="margin-bottom:0"><button class="btn" onclick="go('orgedit',${o.id})">Edit profile</button> <button class="btn ghost" onclick="go('apps',${o.id})">Review applications (${pendingFor(o.id)})</button> <button class="btn ghost" onclick="go('members',${o.id})">Manage members</button> <button class="btn ghost" onclick="go('anns')">Post announcement or event</button>
-        <button class="btn ${o.sub === 'Open' ? 'no' : 'ok'}" onclick="toggleSub(${o.id})">${o.sub === 'Open' ? 'Close applications' : 'Open applications'}</button></p>` : ''}</div>
+        <button class="btn ${o.sub === 'Open' ? 'no' : 'ok'}" onclick="toggleSub(${o.id})">${o.sub === 'Open' ? 'Close applications' : 'Open applications'}</button></p>`
+        : osaEdit ? `<p style="margin-bottom:0"><button class="btn" onclick="go('orgedit',${o.id})">Edit profile and logo</button></p>` : ''}</div>
       <div class="two"><div>
         <h3>Announcements</h3>${DB.anns.filter(a => a.o === o.id).map(a => annCard(a, true)).join('') || '<p class="mut">No announcements yet.</p>'}
       </div><div>
@@ -664,7 +685,7 @@ const V = {
     const eligible = DB.users.filter(u => u.role === 'student' && u.active).sort((a, b) => a.last.localeCompare(b.last));
     return `<h2>Manage organizations</h2><div class="two"><div>
       <div class="card">${DB.orgs.map(o => `<div class="row"><span class="ohead">${orgLogo(o, 34)}<span><b>${esc(o.name)}</b><br><span class="mut">${esc(o.col)} · ${esc(o.cat)} · ${memberCount(o.id)} members</span><br>${subBadge(o)}</span></span>
-        <span style="white-space:nowrap"><button class="btn sm ghost" onclick="editOrg=${o.id};render();window.scrollTo(0,0)">Edit</button> <button class="btn sm ${o.active ? 'no' : 'ok'}" onclick="toggleOrg(${o.id})">${o.active ? 'Deactivate' : 'Reactivate'}</button></span></div>`).join('')}</div>
+        <span style="white-space:nowrap"><button class="btn sm ghost" onclick="editOrg=${o.id};render();window.scrollTo(0,0)">Edit</button> <button class="btn sm ghost" onclick="go('orgedit',${o.id})">Profile and logo</button> <button class="btn sm ${o.active ? 'no' : 'ok'}" onclick="toggleOrg(${o.id})">${o.active ? 'Deactivate' : 'Reactivate'}</button></span></div>`).join('')}</div>
       <div class="card"><h3 style="margin-top:0">Org Admin assignments</h3>${DB.orgAdmins.map(x => `<div class="row"><span><b>${esc(uname(x.u))}</b><br><span class="mut">${esc(org(x.o)?.name)}</span></span><button class="btn sm no" onclick="removeOrgAdmin(${x.u},${x.o})">Remove</button></div>`).join('') || '<p class="mut">No Org Admins assigned.</p>'}</div>
       </div><div>
       <div class="card"><h3 style="margin-top:0">${e ? 'Edit organization' : 'Add a recognized organization'}</h3>
@@ -849,7 +870,7 @@ async function leaveOrg(id) {
 
 async function toggleSub(id) {                                 // FR-032
   const o = org(id);
-  if (!canManage(id)) return;
+  if (!canEditOrg(id)) return;
   const next = o.sub === 'Open' ? 'Closed' : 'Open';
   if (!confirm((next === 'Closed' ? 'Close' : 'Open') + ' applications for ' + o.name + '?')) return;
   await act(async () => { must(await sb.from('organizations').update({submission_status: next}).eq('organization_id', id)); },
@@ -857,7 +878,7 @@ async function toggleSub(id) {                                 // FR-032
 }
 
 async function saveProfile(id) {                               // FR-015
-  if (!canManage(id)) return;
+  if (!canEditOrg(id)) return;
   clearErr();
   const d = $('pd').value.trim();
   if (!d) return setErr('pd', 'A description is required.');
@@ -868,7 +889,7 @@ async function saveProfile(id) {                               // FR-015
     'Profile saved', () => go('org', id));
 }
 function uploadLogo(id) {
-  if (!canManage(id)) return;
+  if (!canEditOrg(id)) return;
   clearErr();
   const f = $('plogo').files[0];
   if (!f) return;
@@ -883,11 +904,11 @@ function uploadLogo(id) {
   }, 'Logo updated'));
 }
 async function removeLogo(id) {
-  if (!canManage(id)) return;
+  if (!canEditOrg(id)) return;
   await act(async () => { must(await sb.from('organizations').update({logo_path: null}).eq('organization_id', id)); }, 'Logo removed');
 }
 async function addOfficer(id) {
-  if (!canManage(id)) return;
+  if (!canEditOrg(id)) return;
   clearErr();
   const n = $('fn').value.trim(), p = $('fp').value.trim();
   let good = true;
@@ -901,11 +922,11 @@ async function addOfficer(id) {
 }
 async function delOfficer(id, i) {
   const f = org(id).officers[i];
-  if (!f || !canManage(id) || !confirm('Remove this officer from the profile?')) return;
+  if (!f || !canEditOrg(id) || !confirm('Remove this officer from the profile?')) return;
   await act(async () => { must(await sb.from('officers').delete().eq('officer_id', f.id)); }, 'Officer removed');
 }
 async function moveOfficer(id, i, d) {
-  if (!canManage(id)) return;
+  if (!canEditOrg(id)) return;
   const l = org(id).officers.slice();
   [l[i], l[i + d]] = [l[i + d], l[i]];
   await act(async () => {
@@ -1015,6 +1036,46 @@ async function setRole(id, role) {                             // FR-030, BR-13
   }, 'Role updated');
 }
 
+function savePhoto() {                                      // OSA: campus gallery
+  if (!isOsa()) return;
+  clearErr();
+  const f = $('pf').files[0], t = $('pt').value.trim(), c = $('pc2').value.trim();
+  const id = editPhoto;
+  let good = true;
+  if (!id && !f) good = setErr('pf', 'Choose a picture.');
+  if (f && !['image/png', 'image/jpeg', 'image/webp'].includes(f.type)) good = setErr('pf', 'Only PNG, JPG or WEBP files are allowed.');
+  else if (f && f.size > 5 * 1024 * 1024) good = setErr('pf', 'The file is larger than 5 MB.');
+  if (!t) good = setErr('pt', 'Enter a title.');
+  if (!good) return;
+  $('pbtn').disabled = true;
+  const save = url => act(async () => {
+    const row = {title: t, caption: c || null};
+    let oldPath = null;
+    if (url) {
+      const blob = await (await fetch(url)).blob();
+      const path = Date.now() + (blob.type === 'image/png' ? '.png' : '.jpg');
+      must(await sb.storage.from('campus-photos').upload(path, blob, {contentType: blob.type}));
+      row.image_url = sb.storage.from('campus-photos').getPublicUrl(path).data.publicUrl;
+      row.storage_path = path;
+      if (id) oldPath = DB.photos.find(x => x.id === id)?.path;
+    }
+    if (id) must(await sb.from('campus_photos').update(row).eq('photo_id', id));
+    else must(await sb.from('campus_photos').insert(row));
+    if (oldPath) await sb.storage.from('campus-photos').remove([oldPath]);   // replaced picture
+    editPhoto = null;
+  }, id ? 'Photo updated' : 'Photo added').finally(() => { if ($('pbtn')) $('pbtn').disabled = false; });
+  if (f) resizeImage(f, 1600, save); else save(null);
+}
+async function delPhoto(id) {
+  const p = DB.photos.find(x => x.id === id);
+  if (!p || !isOsa() || !confirm('Delete the photo "' + p.title + '"?')) return;
+  await act(async () => {
+    must(await sb.from('campus_photos').delete().eq('photo_id', id));
+    if (p.path) await sb.storage.from('campus-photos').remove([p.path]);
+    if (editPhoto === id) editPhoto = null;
+  }, 'Photo deleted');
+}
+
 function markRead(ids) {                                       // FR-031
   if (!ids.length) return;
   sb.from('notifications').update({is_read: true}).in('notification_id', ids).then(({ error }) => {
@@ -1047,7 +1108,8 @@ function render() {
   if (u && (page === 'login' || page === 'register')) page = 'dash';
   if (u && ['myapps','apply'].includes(page) && u.role !== 'student') page = 'dash';
   if (u && page === 'apps' && (!managed().length || (param && !canManage(param)))) page = 'dash';
-  if (u && ['members','orgedit'].includes(page) && !canManage(param)) page = 'dash';
+  if (u && page === 'members' && !canManage(param)) page = 'dash';
+  if (u && page === 'orgedit' && !canEditOrg(param)) page = 'dash';
   if (u && ['admin','users'].includes(page) && u.role !== 'admin') page = 'dash';
   if (page === 'apply' && !org(param)) page = 'orgs';
   const html = V[page]();

@@ -12,8 +12,12 @@ DROP POLICY IF EXISTS logos_read   ON storage.objects;
 DROP POLICY IF EXISTS logos_insert ON storage.objects;
 DROP POLICY IF EXISTS logos_update ON storage.objects;
 DROP POLICY IF EXISTS logos_delete ON storage.objects;
+DROP POLICY IF EXISTS photos_files_read   ON storage.objects;
+DROP POLICY IF EXISTS photos_files_insert ON storage.objects;
+DROP POLICY IF EXISTS photos_files_update ON storage.objects;
+DROP POLICY IF EXISTS photos_files_delete ON storage.objects;
 
-DROP TABLE IF EXISTS audit_log, notifications, members,
+DROP TABLE IF EXISTS campus_photos, audit_log, notifications, members,
   membership_applications, announcements, officers, org_admins,
   organizations, users, categories, roles CASCADE;
 

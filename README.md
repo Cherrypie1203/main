@@ -68,7 +68,15 @@ code .
 3. Create the first OSA Admin: open the app, register an account with the OSA email, then run the `UPDATE users ...` statement from the comment at the bottom of the SQL file.
 4. Invite the other members under **Project Settings → Team**.
 
-> **Re-running the script?** Uncomment the `DROP` block near the top first. This deletes all data.
+> **Re-running the script?** Run `database/reset.sql` first. This deletes all data.
+
+**Updating an existing database:** scripts named `database/update_NNN_*.sql` add features to a database that was set up with an older `msu_iorg_supabase.sql`. Run each one once, in order. A fresh install doesn't need them.
+
+| Update | Adds |
+|---|---|
+| `update_001_campus_photos.sql` | Campus photo gallery the OSA Admin can add to, edit and delete |
+
+**Sample data (optional):** `database/sample_data.sql` fills the app with made-up Org Admins, members, applications and posts for demos. It needs the 15 sample `@example.com` login accounts to exist first (see the comment at the top of the file).
 
 ### 3. Run the app
 
