@@ -14,30 +14,39 @@ Built for **CCC181 – Applications Development and Emerging Technologies**.
 | Layer | Technology |
 |---|---|
 | Frontend | HTML5, CSS3, JavaScript, Bootstrap 5 |
-| Backend | PHP 8.4 (PDO with the `pgsql` driver) |
-| Database | PostgreSQL, hosted on Supabase (Singapore region) |
-| Local server | PHP built-in server (`php -S`) or Laragon |
+| Backend | None. The browser talks to Supabase directly with [supabase-js](https://supabase.com/docs/reference/javascript) |
+| Database | PostgreSQL, hosted on Supabase (Sydney region) |
+| Login | Supabase Auth (email + password) |
+| Security | Row Level Security (RLS) policies in the database |
+| Local server | Any static file server: VS Code **Live Server**, or `npx serve` |
 | IDE | Visual Studio Code |
 | Version control | Git + GitHub |
 
-The app runs on **localhost**. Only the database is in the cloud (Supabase), so **you need an internet connection** to run it.
+There is **no PHP**. The pages are plain HTML and JavaScript. The database is in the cloud (Supabase), so **you need an internet connection** to run the app.
+
+---
+
+## UI Prototype
+
+`prototype/msu-iorg.html` is a clickable, front-end-only prototype of every screen (UC01–UC14). Open it directly in a browser; no server or database is needed. Data is saved in the browser's localStorage, so it is **for demos and UI reference only**.
+
+| Demo account | Email | Password |
+|---|---|---|
+| Student | student@msu.edu | student123 |
+| Org Admin | officer@msu.edu | officer123 |
+| OSA Admin | admin@msu.edu | admin123 |
+
+Other sample users log in with `password123`. Use **Manage orgs → Reset demo** to restore the sample data.
+
+When building the real pages, use the prototype for layout and the CSS, and follow the SRD and the database rules below for behavior.
 
 ---
 
 ## Requirements
 
-- **PHP 8.4** or later, with the `pdo_pgsql` and `pgsql` extensions enabled
 - **Git**
-- **Visual Studio Code**
+- **Visual Studio Code**, with the **Live Server** extension (or Node.js, for `npx serve`)
 - Access to the team's **Supabase project** (ask the project lead to invite you)
-
-### Recommended VS Code extensions
-
-- PHP Intelephense
-- SQLTools + SQLTools PostgreSQL/Cockroach Driver
-- PHP Debug (requires Xdebug)
-- DotENV
-- GitLens
 
 ---
 
@@ -51,71 +60,69 @@ cd main
 code .
 ```
 
-### 2. Enable PostgreSQL in PHP
+### 2. Set up the database (project lead only, once)
 
-Open your `php.ini` and remove the `;` at the start of these lines:
+1. In Supabase, open **SQL Editor → New query**, paste the contents of `database/msu_iorg_supabase.sql`, and click **Run**.
+2. Create the first OSA Admin. See the comment block at the bottom of the SQL file: add the user under **Authentication → Users → Add user**, then run the `UPDATE users ...` statement to promote it.
+3. Under **Authentication → URL Configuration**, set **Site URL** to the address you run the app on (for example `http://localhost:5500`). Sign-up confirmation emails link back there.
+4. Invite the other members under **Project Settings → Team**.
 
-```ini
-extension=pdo_pgsql
-extension=pgsql
-```
+> **Re-running the script?** Uncomment the `DROP` block near the top first. This deletes all data.
 
-If you use Laragon, go to **Menu → PHP → Extensions** and tick `pdo_pgsql` and `pgsql` instead.
+### 3. Run the app
 
-Check that it worked:
-
-```bash
-php -m | findstr pgsql      # Windows
-php -m | grep pgsql         # macOS / Linux
-```
-
-You should see `pdo_pgsql` and `pgsql`.
-
-### 3. Set up the database (project lead only, once)
-
-1. Create a project at [supabase.com](https://supabase.com) and choose the **Singapore** region. Save the database password.
-2. Open **SQL Editor → New query**, paste the contents of `database/msu_iorg_supabase.sql`, and click **Run**.
-3. Invite the other members under **Project Settings → Team**.
-
-Before running the script, change the OSA Admin email near the bottom of the file.
-
-### 4. Create your `.env` file (every member)
+Open the project folder in VS Code, right-click `test-connection.html` and choose **Open with Live Server**. Or, from the terminal:
 
 ```bash
-cp .env.example .env        # macOS / Linux
-copy .env.example .env      # Windows
+npx serve -l 5500 .
 ```
 
-In Supabase, click **Connect → Session pooler** and copy the values into `.env`:
+and open <http://localhost:5500/test-connection.html>. If you see the five categories (Academic, Cultural, Religious, Sports, Service), the setup works. **Delete `test-connection.html` after the first successful test.**
 
-```env
-DB_HOST=aws-0-ap-southeast-1.pooler.supabase.com
-DB_PORT=5432
-DB_NAME=postgres
-DB_USER=postgres.YOUR_PROJECT_REF
-DB_PASS=YOUR_DATABASE_PASSWORD
-DB_SSLMODE=require
+Pages must be opened through the server (`http://localhost...`), not by double-clicking the file.
+
+---
+
+## Using Supabase in a page
+
+Every page loads the library and the shared client:
+
+```html
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="/assets/js/supabase-client.js"></script>
 ```
 
-> Use the **Session pooler**, not "Direct connection". The direct connection needs IPv6, which most home and campus networks do not have.
+Then use the global `sb`:
 
-### 5. Run the app
+```js
+// UC01: register. The profile fields go in options.data; a database
+// trigger copies them into the users table.
+const { error } = await sb.auth.signUp({
+  email, password,
+  options: { data: { first_name, last_name, student_id, college, privacy_consent: true } }
+});
 
-From the project folder, in the VS Code terminal:
+// UC02: log in / log out
+await sb.auth.signInWithPassword({ email, password });
+await sb.auth.signOut();
 
-```bash
-php -S localhost:8000
+// UC03: read the directory (works without logging in)
+const { data: orgs } = await sb.from('organizations')
+  .select('organization_id, organization_name, acronym, categories(category_name)')
+  .order('organization_name');
+
+// UC07: apply. student_user_id is filled in automatically.
+await sb.from('membership_applications').insert({
+  organization_id, year_level, program, contact_number, reason_for_joining
+});
 ```
 
-Open <http://localhost:8000/test-connection.php>. If you see the four categories (Academic, Cultural, Religious, Sports), the setup works. **Delete `test-connection.php` after the first successful test.**
+### Keys
 
-### 6. First login
-
-| Email | Temporary password |
+| Key | Where it goes |
 |---|---|
-| The OSA Admin email you set in the SQL script | `ChangeMe123!` |
-
-The system asks for a new password on first login.
+| Publishable key (`sb_publishable_...`) | `assets/js/supabase-client.js`. Safe to publish. |
+| Secret key (`sb_secret_...`) | **Only** in your local `.env`. It ignores every security rule. Never in HTML, JavaScript or Git. |
 
 ---
 
@@ -123,18 +130,20 @@ The system asks for a new password on first login.
 
 ```
 msu-iorg/
-├── .env                  # your local secrets (NOT committed)
+├── .env                  # secret key, reference only (NOT committed)
 ├── .env.example          # template for .env
 ├── .gitignore
 ├── README.md
-├── db.php                # database connection (PDO)
-├── index.php             # organization directory (public)
+├── index.html            # organization directory (public)
+├── test-connection.html  # setup check; delete after it works
+├── docs/                 # SRD and other project documents
+├── prototype/
+│   └── msu-iorg.html     # clickable UI prototype (localStorage demo)
 ├── assets/
 │   ├── css/
-│   ├── js/
+│   ├── js/               # supabase-client.js + page scripts
 │   └── img/
-├── uploads/logos/        # organization logos (server-generated names)
-├── includes/             # header, footer, auth checks, CSRF helpers
+├── includes/             # shared header/footer snippets
 ├── auth/                 # UC01–UC02: register, login, logout
 ├── discovery/            # UC03–UC06: directory, profile, announcements
 ├── applications/         # UC07–UC08: apply, my applications
@@ -142,16 +151,23 @@ msu-iorg/
 ├── osa-admin/            # UC13–UC14: organizations, user accounts
 ├── notifications/        # FR-031
 └── database/
-    └── msu_iorg_supabase.sql
+    ├── msu_iorg_supabase.sql
+    └── legacy-php/       # old PHP-era script, for reference
 ```
 
-The module folders follow Section 2.2 of the SRD (NFR-005.1).
+The module folders follow Section 2.2 of the SRD (NFR-005.1). Organization logos go in Supabase Storage, so the `uploads/` folder is no longer needed.
 
 ---
 
 ## Database Overview
 
 11 tables: `roles`, `categories`, `users`, `organizations`, `org_admins`, `officers`, `announcements`, `membership_applications`, `members`, `notifications`, `audit_log`.
+
+Notes:
+- Passwords are stored by Supabase Auth, not in `users`. `users.auth_id` links each profile to its login.
+- `users` stores `first_name` and `last_name` separately.
+- An `announcements` row with `organization_id = NULL` is a campus-wide post by the OSA.
+- `org_admins` links a Student account to the organization(s) they manage; Org Admins keep the Student role.
 
 Rules enforced by the database itself:
 
@@ -161,35 +177,50 @@ Rules enforced by the database itself:
 | One Active membership per student per org (BR-09) | Partial unique index `uq_one_active_membership` |
 | Unique email, ignoring case (BR-05) | Unique index on `lower(email)` |
 | Unique organization name (BR-15) | Unique index on `lower(organization_name)` |
+| An Announcement needs details | Check constraint `chk_announcement_details` |
 | An Event needs a date and venue (BR-12) | Check constraint `chk_event_fields` |
 
-### Approving or rejecting an application
+### Who can do what (RLS)
 
-Always use the database functions. They save the decision, create the membership, notify the student and write the audit log in **one transaction**:
+Security lives in the database. Hiding a button in the page is **not** protection: anyone can open the browser console and call Supabase with the publishable key. The RLS policies decide what each request may do:
 
-```php
-$stmt = $pdo->prepare('SELECT approve_application(?, ?, ?)');
-$stmt->execute([$applicationId, $_SESSION['user_id'], $remark]);
+| Who | Can |
+|---|---|
+| Anyone (not logged in) | Read categories, active organizations, officers, announcements |
+| Student | Read and edit their own profile (name, student ID, college); apply to open organizations; see their own applications, memberships and notifications |
+| Org Admin | Everything a Student can, plus: edit their organization (not its status), manage its officers and posts, see and decide its applications, remove members |
+| OSA Admin | Read everything, create organizations, change any organization's status, assign Org Admins, post campus-wide, (de)activate accounts, read the audit log |
 
-if (!$stmt->fetchColumn()) {
-    // Already decided, or this user is not an admin of that organization
+A student can't change their own role or status, and nobody can edit the audit log from the browser.
+
+### Actions with several steps
+
+Approve, reject, withdraw and (de)activate run as database functions, so every step is saved in **one transaction**. The signed-in user is the actor; it is never passed in.
+
+```js
+const { data: ok, error } = await sb.rpc('approve_application',
+  { p_app_id: applicationId, p_remark: remark });
+if (!ok) {
+  // Already decided, or you are not an admin of that organization
 }
 ```
 
-`reject_application(?, ?, ?)` works the same way.
+| Function | Who | Parameters |
+|---|---|---|
+| `approve_application` | Org Admin | `p_app_id`, `p_remark` (optional) |
+| `reject_application` | Org Admin | `p_app_id`, `p_remark` (optional) |
+| `withdraw_application` | The applicant | `p_app_id` |
+| `set_user_status` | OSA Admin | `p_user_id`, `p_status` (`'Active'` or `'Inactive'`) |
 
 ---
 
 ## Coding Rules (from SRD NFR-002)
 
-- **SQL:** always use prepared statements (`$pdo->prepare()` + `execute()`). Never put user input directly in a query string.
-- **Output:** escape everything shown on a page with `htmlspecialchars()`.
-- **Passwords:** use `password_hash()` and `password_verify()` only.
-- **Login:** call `session_regenerate_id(true)` after a successful login.
-- **Forms:** every POST form needs a CSRF token, and every token must be checked on the server.
-- **Access:** check the user's role and organization **on the server** for every request. Hiding a menu item is not enough.
-- **Uploads:** logos must be PNG, JPG or WEBP, at most 2 MB, and saved with a server-generated file name.
-- **Errors:** log technical details with `error_log()` and show users a friendly message.
+- **Output:** put user text on the page with `textContent`, never `innerHTML`, so it can't inject HTML or scripts.
+- **Access:** every rule must be enforced by an RLS policy or a database function. Page checks are for convenience only.
+- **Secrets:** only the publishable key goes in front-end code.
+- **Uploads:** logos go to Supabase Storage. Allow PNG, JPG or WEBP, at most 2 MB, and use a generated file name.
+- **Errors:** check `error` after every Supabase call; log it with `console.error()` and show users a friendly message.
 
 ---
 
@@ -201,7 +232,7 @@ if (!$stmt->fetchColumn()) {
 4. Push and open a **Pull Request**. Another member reviews it before merging.
 5. Pull the latest `main` before starting new work: `git pull origin main`
 
-**Never commit `.env`.** It contains the database password. It is already listed in `.gitignore`.
+**Never commit `.env`.** It contains the secret key. It is already listed in `.gitignore`.
 
 ---
 
@@ -209,12 +240,12 @@ if (!$stmt->fetchColumn()) {
 
 | Problem | Fix |
 |---|---|
-| `could not find driver` | `pdo_pgsql` is not enabled. See step 2. |
-| `Missing .env file` | Copy `.env.example` to `.env`. See step 4. |
-| `Cannot connect to the database` | Check your internet, the values in `.env`, and that you used the **Session pooler**. |
-| Connection times out | The Supabase project may be **paused** after a week without activity. Open the Supabase dashboard and click **Resume project**. |
-| `password authentication failed` | Wrong `DB_PASS`, or `DB_USER` is missing the `.YOUR_PROJECT_REF` part. |
-| Port 8000 already in use | Run `php -S localhost:8080` instead. |
+| `Could not find the table 'public.categories'` | The SQL script hasn't been run. See setup step 2. |
+| `permission denied for table ...` | That role isn't allowed to do this. Check you're logged in and that the RLS table above allows it. |
+| `new row violates row-level security policy` | The insert or update breaks a rule, e.g. applying to a Closed organization. |
+| Sign-up fails with `Database error saving new user` | The profile trigger failed, e.g. the student ID is already registered. |
+| Request times out | The Supabase project may be **paused** after a week without activity. Open the dashboard and click **Resume project**. |
+| Nothing loads when opening the file directly | Open it through Live Server or `npx serve`, not `file://`. |
 
 ---
 
@@ -223,4 +254,4 @@ if (!$stmt->fetchColumn()) {
 - [ ] Open the Supabase dashboard and make sure the project is **not paused**
 - [ ] Have a mobile hotspot ready in case campus Wi-Fi fails
 - [ ] Prepare sample data: organizations, a student account, an Org Admin account
-- [ ] Run `php -S localhost:8000` and test the main flow: register → apply → approve
+- [ ] Start Live Server and test the main flow: register → apply → approve

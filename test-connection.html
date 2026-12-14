@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>MSU iOrg - connection test</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="assets/js/supabase-client.js"></script>
+</head>
+<body>
+  <!-- Open this page to check the Supabase connection. Delete it once it works. -->
+  <h1>MSU iOrg - connection test</h1>
+  <p id="status">Connecting...</p>
+  <ul id="categories"></ul>
+  <script>
+    (async () => {
+      const status = document.getElementById('status');
+      const { data, error } = await sb
+        .from('categories')
+        .select('category_name')
+        .order('category_id');
+
+      if (error) {
+        status.textContent = 'Error: ' + error.message +
+          (error.code === 'PGRST205' ? ' (run database/msu_iorg_supabase.sql first)' : '');
+        return;
+      }
+      status.textContent = 'Connected. Categories:';
+      for (const row of data) {
+        const li = document.createElement('li');
+        li.textContent = row.category_name;
+        document.getElementById('categories').append(li);
+      }
+    })();
+  </script>
+</body>
+</html>
