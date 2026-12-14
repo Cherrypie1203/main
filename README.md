@@ -46,8 +46,8 @@ The app runs on **localhost**. Only the database is in the cloud (Supabase), so 
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/YOUR-TEAM/msu-iorg.git
-cd msu-iorg
+git clone https://github.com/Cherrypie1203/main.git
+cd main
 code .
 ```
 
