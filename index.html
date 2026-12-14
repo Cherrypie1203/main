@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MSU iOrg · Campus Organization Discovery and Membership</title>
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<div class="nav">
+  <div class="brand" onclick="go('home')" id="brand"></div>
+  <div class="links" id="links"></div>
+</div>
+<div class="wrap">
+  <div id="flash"></div>
+  <div id="view"></div>
+</div>
+<div id="lb" onclick="this.classList.remove('on')"><img id="lbimg" alt=""><p id="lbcap"></p></div>
+<footer>© <span id="yr"></span> MSU iOrg · CCC181 student project · MSU information from msumain.edu.ph</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="assets/js/supabase-client.js"></script>
+<script src="assets/js/app.js"></script>
+</body>
+</html>

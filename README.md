@@ -22,13 +22,13 @@ Built for **CCC181 – Applications Development and Emerging Technologies**.
 | IDE | Visual Studio Code |
 | Version control | Git + GitHub |
 
-There is **no PHP**. The pages are plain HTML and JavaScript. The database is in the cloud (Supabase), so **you need an internet connection** to run the app.
+There is **no PHP**. The app is a single page (`index.html` + `assets/js/app.js`) of plain HTML and JavaScript. The database is in the cloud (Supabase), so **you need an internet connection** to run the app.
 
 ---
 
 ## UI Prototype
 
-`prototype/msu-iorg.html` is a clickable, front-end-only prototype of every screen (UC01–UC14). Open it directly in a browser; no server or database is needed. Data is saved in the browser's localStorage, so it is **for demos and UI reference only**.
+`prototype/msu-iorg.html` is the original clickable, front-end-only prototype of every screen (UC01–UC14). The real app (`index.html`) uses the same screens with the Supabase database. Open it directly in a browser; no server or database is needed. Data is saved in the browser's localStorage, so it is **for demos and UI reference only**.
 
 | Demo account | Email | Password |
 |---|---|---|
@@ -38,7 +38,7 @@ There is **no PHP**. The pages are plain HTML and JavaScript. The database is in
 
 Other sample users log in with `password123`. Use **Manage orgs → Reset demo** to restore the sample data.
 
-When building the real pages, use the prototype for layout and the CSS, and follow the SRD and the database rules below for behavior.
+The prototype's demo accounts don't exist in the real app; register real accounts there.
 
 ---
 
@@ -62,24 +62,41 @@ code .
 
 ### 2. Set up the database (project lead only, once)
 
-1. In Supabase, open **SQL Editor → New query**, paste the contents of `database/msu_iorg_supabase.sql`, and click **Run**.
-2. Create the first OSA Admin. See the comment block at the bottom of the SQL file: add the user under **Authentication → Users → Add user**, then run the `UPDATE users ...` statement to promote it.
-3. Under **Authentication → URL Configuration**, set **Site URL** to the address you run the app on (for example `http://localhost:5500`). Sign-up confirmation emails link back there.
+1. In Supabase, open **SQL Editor → New query**, paste the contents of `database/msu_iorg_supabase.sql`, and click **Run**. It creates the tables, security rules, the logo storage bucket and 14 sample organizations.
+2. **Turn off email confirmation** (recommended for development): **Authentication → Sign In / Providers → Email**, switch off **Confirm email**, and save. Supabase's built-in email service only sends a few emails per hour, so with confirmation on, most sign-ups get stuck.
+   If you keep it on, set **Authentication → URL Configuration → Site URL** to the address you run the app on (for example `http://localhost:5500`).
+3. Create the first OSA Admin: open the app, register an account with the OSA email, then run the `UPDATE users ...` statement from the comment at the bottom of the SQL file.
 4. Invite the other members under **Project Settings → Team**.
 
 > **Re-running the script?** Uncomment the `DROP` block near the top first. This deletes all data.
 
 ### 3. Run the app
 
-Open the project folder in VS Code, right-click `test-connection.html` and choose **Open with Live Server**. Or, from the terminal:
+Open the project folder in VS Code, right-click `index.html` and choose **Open with Live Server**. Or, from the terminal:
 
 ```bash
 npx serve -l 5500 .
 ```
 
-and open <http://localhost:5500/test-connection.html>. If you see the five categories (Academic, Cultural, Religious, Sports, Service), the setup works. **Delete `test-connection.html` after the first successful test.**
+and open <http://localhost:5500/>. You should see the home page with the sample organizations.
+
+If something is wrong, open <http://localhost:5500/test-connection.html>: it shows the five categories (Academic, Cultural, Religious, Sports, Service) when the database connection works.
 
 Pages must be opened through the server (`http://localhost...`), not by double-clicking the file.
+
+### 4. Try the main flow
+
+1. **Register** a student account (Student A) and a second one (Student B).
+2. Log in as the **OSA Admin** → **Manage orgs** → **Assign an Org Admin**: make Student B the Org Admin of an organization.
+3. Log in as **Student A** → **Organizations** → open that organization → **Apply for membership**.
+4. Log in as **Student B** → **Applications** → **Approve**. Student A gets a notification and becomes a member.
+
+### Opening it from another device
+
+The app is plain HTML, so any device can open it while Live Server runs on your laptop:
+
+- **Same Wi-Fi:** use your laptop's IPv4 address (run `ipconfig`), e.g. `http://192.168.0.97:5500/`. The Wi-Fi must be set to **Private** in Windows, and Windows Firewall must allow Live Server.
+- **Any network:** in VS Code open the **Ports** tab → **Forward a Port** → `5500` → set **Port Visibility** to **Public**, and share the forwarded address.
 
 ---
 
@@ -134,14 +151,16 @@ msu-iorg/
 ├── .env.example          # template for .env
 ├── .gitignore
 ├── README.md
-├── index.html            # organization directory (public)
-├── test-connection.html  # setup check; delete after it works
+├── index.html            # the app (all screens, UC01–UC14)
+├── test-connection.html  # setup check
 ├── docs/                 # SRD and other project documents
 ├── prototype/
 │   └── msu-iorg.html     # clickable UI prototype (localStorage demo)
 ├── assets/
-│   ├── css/
-│   ├── js/               # supabase-client.js + page scripts
+│   ├── css/style.css     # all styles
+│   ├── js/
+│   │   ├── supabase-client.js   # Supabase URL + publishable key
+│   │   └── app.js               # screens, data loading and actions
 │   └── img/
 ├── includes/             # shared header/footer snippets
 ├── auth/                 # UC01–UC02: register, login, logout
@@ -155,7 +174,7 @@ msu-iorg/
     └── legacy-php/       # old PHP-era script, for reference
 ```
 
-The module folders follow Section 2.2 of the SRD (NFR-005.1). Organization logos go in Supabase Storage, so the `uploads/` folder is no longer needed.
+The module folders follow Section 2.2 of the SRD (NFR-005.1); the app currently lives in `app.js`, grouped by the same use cases. Organization logos go in the Supabase Storage bucket `org-logos`, so the `uploads/` folder is no longer needed.
 
 ---
 
@@ -210,7 +229,15 @@ if (!ok) {
 | `approve_application` | Org Admin | `p_app_id`, `p_remark` (optional) |
 | `reject_application` | Org Admin | `p_app_id`, `p_remark` (optional) |
 | `withdraw_application` | The applicant | `p_app_id` |
+| `leave_org` | The member | `p_member_id` |
+| `remove_member` | Org Admin | `p_member_id` |
+| `assign_org_admin` | OSA Admin | `p_user_id`, `p_org_id`, `p_position` (optional) |
+| `remove_org_admin` | OSA Admin | `p_user_id`, `p_org_id` |
 | `set_user_status` | OSA Admin | `p_user_id`, `p_status` (`'Active'` or `'Inactive'`) |
+| `set_user_role` | OSA Admin | `p_user_id`, `p_role` (`'Student'` or `'OSA Admin'`) |
+| `org_member_counts` | Anyone | none (member counts for the directory) |
+
+Notifications are created by the database: when a student applies (to the org's admins), when a post goes up (to members, or everyone for campus-wide posts), and by the functions above.
 
 ---
 
@@ -244,6 +271,8 @@ if (!ok) {
 | `permission denied for table ...` | That role isn't allowed to do this. Check you're logged in and that the RLS table above allows it. |
 | `new row violates row-level security policy` | The insert or update breaks a rule, e.g. applying to a Closed organization. |
 | Sign-up fails with `Database error saving new user` | The profile trigger failed, e.g. the student ID is already registered. |
+| Registered but can't log in ("confirm your email") | Email confirmation is on. Click the link in the email, or turn it off (setup step 2). In **Authentication → Users** you can also confirm a user by hand. |
+| `email rate limit exceeded` | Supabase's built-in email sender allows only a few emails per hour. Turn off email confirmation (setup step 2). |
 | Request times out | The Supabase project may be **paused** after a week without activity. Open the dashboard and click **Resume project**. |
 | Nothing loads when opening the file directly | Open it through Live Server or `npx serve`, not `file://`. |
 
